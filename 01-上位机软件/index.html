@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Serial Console · STM32F407 上位机</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body class="mode-cli">
+  <div id="unsupported" class="banner" hidden>
+    当前环境无法使用 Web Serial API。请使用桌面版 Chrome / Edge，并通过「启动上位机.bat」以本地服务器方式打开本页面。
+  </div>
+
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+          <rect x="7" y="7" width="10" height="10" rx="2"></rect>
+          <path d="M10 3v3M14 3v3M10 18v3M14 18v3M3 10h3M3 14h3M18 10h3M18 14h3"></path>
+        </svg>
+      </span>
+      <div class="brand-text">
+        <strong>Serial Console</strong>
+        <small>STM32F407 · 关节驱动器上位机</small>
+      </div>
+    </div>
+
+    <div class="toolbar">
+      <label class="field">
+        <span>波特率</span>
+        <select id="baudRate">
+          <option value="9600">9600</option>
+          <option value="57600">57600</option>
+          <option value="115200" selected>115200</option>
+          <option value="230400">230400</option>
+          <option value="460800">460800</option>
+          <option value="921600">921600</option>
+        </select>
+      </label>
+      <label class="field">
+        <span>换行</span>
+        <select id="lineEnding" title="发送时追加的换行符，回车重复时可换成 CR 或 LF">
+          <option value="cr" selected>CR</option>
+          <option value="lf">LF</option>
+          <option value="crlf">CRLF</option>
+        </select>
+      </label>
+      <button id="btnConnect" class="btn btn-primary">连接串口</button>
+      <button id="btnDisconnect" class="btn btn-ghost" disabled>断开</button>
+    </div>
+
+    <div class="status" id="statusPill" title="点击设置端口备注">
+      <span class="dot" id="statusDot"></span>
+      <span id="statusText">未连接</span>
+    </div>
+  </header>
+
+  <nav class="workspace-tabs" role="tablist" aria-label="功能页面">
+    <button type="button" class="ws-tab is-active" data-page="serial">串口调试</button>
+    <button type="button" class="ws-tab" data-page="foc">FOC 数据</button>
+  </nav>
+
+  <main class="content">
+    <!-- ================= 串口调试 ================= -->
+    <section class="page page-serial" data-page="serial">
+      <section class="panel console">
+        <div class="panel-head">
+          <div class="mode-switch" role="tablist" aria-label="显示模式">
+            <button type="button" class="mode-tab is-active" data-mode="cli">命令行</button>
+            <button type="button" class="mode-tab" data-mode="monitor">数据监视</button>
+          </div>
+          <div class="panel-actions">
+            <label class="toggle"><input type="checkbox" id="showTimestamp" disabled> 时间戳</label>
+            <label class="toggle"><input type="checkbox" id="autoScroll" checked> 自动滚动</label>
+            <button id="btnClear" class="btn btn-quiet">清空</button>
+          </div>
+        </div>
+
+        <div class="preset-bar">
+          <span class="preset-label">预设</span>
+          <div class="preset-list" id="presetList"><span class="preset-empty">暂无预设，点击「+ 新增」保存常用命令</span></div>
+          <button type="button" class="preset-add" id="btnAddPreset">+ 新增</button>
+          <input id="presetInput" type="text" class="preset-input" placeholder="输入命令后回车保存" autocomplete="off" spellcheck="false" hidden>
+        </div>
+
+        <div class="log" id="log" tabindex="0">
+          <div class="log-lines" id="logLines"></div>
+          <div class="log-empty" id="logEmpty">
+            <span>等待数据</span>
+            <small>连接串口后，点击此处即可输入命令</small>
+          </div>
+        </div>
+
+        <div class="sendbar">
+          <input id="sendInput" type="text" placeholder="输入内容后按 Enter 发送（UTF-8 文本模式）" autocomplete="off" spellcheck="false" disabled>
+          <button id="btnSend" class="btn btn-primary" disabled>发送</button>
+        </div>
+      </section>
+    </section>
+
+    <!-- ================= FOC 数据 ================= -->
+    <section class="page page-foc" data-page="foc" hidden>
+      <div class="foc-shell">
+        <div class="foc-head">
+          <div class="segmented" role="tablist" aria-label="FOC 视图">
+            <button type="button" class="seg is-active" data-foc-view="scope">示波器</button>
+            <button type="button" class="seg" data-foc-view="temp">温度</button>
+          </div>
+          <div class="foc-stream" id="focStream">等待 FOC 数据…</div>
+        </div>
+
+        <div class="foc-body">
+          <section class="foc-view" data-foc-panel="scope">
+            <!-- 左：Simulink 风格多子图 Scope -->
+            <div class="scope-grid">
+              <!-- Ia 子图 -->
+              <div class="scope-pane">
+                <div class="pane-head">
+                  <span class="pane-title"><i class="swatch sw-ia"></i>Ia</span>
+                  <span class="pane-unit">A</span>
+                  <span class="pane-val" id="paneIa">—</span>
+                </div>
+                <div class="pane-canvas">
+                  <canvas id="scopeIaCanvas"></canvas>
+                </div>
+              </div>
+              <!-- Ib 子图 -->
+              <div class="scope-pane">
+                <div class="pane-head">
+                  <span class="pane-title"><i class="swatch sw-ib"></i>Ib</span>
+                  <span class="pane-unit">A</span>
+                  <span class="pane-val" id="paneIb">—</span>
+                </div>
+                <div class="pane-canvas">
+                  <canvas id="scopeIbCanvas"></canvas>
+                </div>
+              </div>
+              <!-- Ic 子图 -->
+              <div class="scope-pane">
+                <div class="pane-head">
+                  <span class="pane-title"><i class="swatch sw-ic"></i>Ic</span>
+                  <span class="pane-unit">A</span>
+                  <span class="pane-val" id="paneIc">—</span>
+                </div>
+                <div class="pane-canvas">
+                  <canvas id="scopeIcCanvas"></canvas>
+                </div>
+              </div>
+              <!-- d/q 子图（PID 环输出） -->
+              <div class="scope-pane">
+                <div class="pane-head">
+                  <span class="pane-title"><i class="swatch sw-ud"></i>U<sub>d</sub>/U<sub>q</sub></span>
+                  <span class="pane-unit">V</span>
+                  <span class="pane-val" id="paneUdq">— / —</span>
+                </div>
+                <div class="pane-canvas">
+                  <canvas id="scopeUdqCanvas"></canvas>
+                </div>
+              </div>
+              <!-- 角度 / 速度 子图 -->
+              <div class="scope-pane">
+                <div class="pane-head">
+                  <span class="pane-title"><i class="swatch sw-theta"></i>θ / ω</span>
+                  <span class="pane-unit">° · RPM</span>
+                  <span class="pane-val" id="paneTheta">— · —</span>
+                </div>
+                <div class="pane-canvas">
+                  <canvas id="scopeThetaCanvas"></canvas>
+                </div>
+              </div>
+              <!-- 母线电压 / 温度 子图 -->
+              <div class="scope-pane">
+                <div class="pane-head">
+                  <span class="pane-title"><i class="swatch sw-bus"></i>V<sub>bus</sub> / 温度</span>
+                  <span class="pane-unit">V · °C</span>
+                  <span class="pane-val" id="paneBus">— · —</span>
+                </div>
+                <div class="pane-canvas">
+                  <canvas id="scopeBusCanvas"></canvas>
+                </div>
+              </div>
+            </div>
+
+            <!-- Scope 工具栏 -->
+            <div class="scope-toolbar">
+              <button id="btnSimRun" class="btn btn-primary btn-sm" title="运行 / 停止仿真">▶ 运行</button>
+              <button id="btnScopeFreeze" class="btn btn-ghost btn-sm" title="冻结当前波形（再次点击恢复）">❄ 冻结</button>
+              <button id="btnScopeClear" class="btn btn-ghost btn-sm" title="清空所有 Scope">🗑 清空</button>
+              <div class="sep"></div>
+              <label class="chart-field"><span>幅值</span>
+                <select id="scopeRange">
+                  <option value="auto" selected>自动</option>
+                  <option value="0.5">±0.5 A</option>
+                  <option value="1">±1 A</option>
+                  <option value="2">±2 A</option>
+                  <option value="5">±5 A</option>
+                  <option value="10">±10 A</option>
+                  <option value="20">±20 A</option>
+                </select>
+              </label>
+              <label class="chart-field"><span>时窗</span>
+                <select id="scopeWindow">
+                  <option value="1">1 s</option>
+                  <option value="2">2 s</option>
+                  <option value="5" selected>5 s</option>
+                  <option value="10">10 s</option>
+                  <option value="20">20 s</option>
+                  <option value="60">60 s</option>
+                </select>
+              </label>
+              <label class="chart-field"><span>刷新</span>
+                <select id="scopeRate">
+                  <option value="20">50 fps</option>
+                  <option value="33" selected>30 fps</option>
+                  <option value="50">20 fps</option>
+                  <option value="100">10 fps</option>
+                </select>
+              </label>
+            </div>
+          </section>
+
+          <section class="foc-view" data-foc-panel="temp" hidden>
+            <div class="temp-hero">
+              <div class="temp-now-wrap">
+                <span class="temp-now" id="tempNow">—</span>
+                <span class="temp-unit">°C</span>
+              </div>
+              <div class="temp-stats">
+                <div class="temp-stat"><span>最低</span><b id="tempMin">—</b></div>
+                <div class="temp-stat"><span>平均</span><b id="tempAvg">—</b></div>
+                <div class="temp-stat"><span>最高</span><b id="tempMax">—</b></div>
+              </div>
+            </div>
+
+            <div class="chart-card">
+              <div class="chart-head">
+                <div class="chart-legend">
+                  <span><i class="swatch sw-temp"></i>温度</span>
+                </div>
+                <span class="chart-window" id="tempWindow">最近 5 s</span>
+              </div>
+              <div class="chart-wrap">
+                <canvas id="tempCanvas"></canvas>
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="statusbar">
+    <span class="stat">接收 <b id="rxBytes">0 B</b></span>
+    <span class="sep"></span>
+    <span class="stat">发送 <b id="txBytes">0 B</b></span>
+    <div class="spacer"></div>
+    <span id="hint" class="hint">Chrome / Edge · Web Serial</span>
+  </footer>
+
+  <script src="js/serial.js"></script>
+  <script src="js/charts.js"></script>
+  <script src="js/foc.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
